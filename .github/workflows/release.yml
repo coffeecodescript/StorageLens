@@ -1,0 +1,70 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [ main ]
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository (SHA-256 compatible)
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch "${{ github.ref_name }}" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" .
+
+      - name: Install static ImGui via vcpkg
+        shell: pwsh
+        run: |
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "imgui[dx11-binding,win32-binding]:x64-windows-static"
+
+      - name: Configure & Build (x64-windows-static)
+        shell: pwsh
+        run: |
+          cmake -B build-static -S . `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static
+          cmake --build build-static --config Release
+
+      - name: Install Inno Setup & Build Installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc installer.iss
+
+      - name: Stage Release Artifacts
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_NAME -like "v*") { $env:GITHUB_REF_NAME.TrimStart('v') } else { "0.1.0-beta.1" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "build-static\Release\StorageLens.exe" "dist\StorageLens-v$version-portable.exe" -Force
+          Get-ChildItem dist
+
+      - name: Upload Unsigned Artifacts (for SignPath / Testing)
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: storagelens-windows-x64
+          path: dist/*.exe
+
+      # Once approved by SignPath Foundation (https://signpath.io):
+      # 1. Add SIGNPATH_API_TOKEN to GitHub Repository Secrets
+      # 2. Uncomment this step and fill in your SignPath organization-id / project-slug
+      # - name: Sign artifacts with SignPath
+      #   uses: signpath/github-action-submit-signing-request@v1
+      #   with:
+      #     api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      #     organization-id: '<YOUR_SIGNPATH_ORG_ID>'
+      #     project-slug: 'storagelens'
+      #     signing-policy-slug: 'release-signing'
+      #     github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      #     wait-for-completion: true
+      #     output-artifact-directory: 'dist-signed'

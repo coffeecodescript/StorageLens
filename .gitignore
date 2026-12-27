@@ -1,0 +1,20 @@
+# Build & package outputs
+build/
+build-static/
+dist/
+*.exe
+*.pdb
+*.ilk
+
+# vcpkg dependencies
+vcpkg/
+vcpkg_installed/
+
+# IDE & local state
+.vs/
+.vscode/
+imgui.ini
+*.user
+*.suo
+*.sln
+*.vcxproj*
